@@ -1,0 +1,76 @@
+# 本地中转站 New API 一键配置
+# 用途：把各平台 API 聚合成你自己的统一入口，自带 Web 管理后台 UI
+# 启动：docker compose up -d
+# 访问：http://localhost:3000  （首次打开初始化管理员账号 root/123456，请立即改密）
+
+services:
+  new-api:
+    image: calciumion/new-api:latest
+    container_name: new-api
+    restart: unless-stopped
+    command: --log-dir /app/logs
+    ports:
+      - "3000:3000"           # 中转站后台 UI + API 入口
+    volumes:
+      - new-api-data:/data
+      - new-api-logs:/app/logs
+    environment:
+      TZ: Asia/Shanghai
+      SQL_DSN: "postgresql://newapi:newapi123@new-api-postgres:5432/new-api?sslmode=disable"
+      REDIS_CONN_STRING: "redis://new-api-redis:6379/0"
+      ERROR_LOG_ENABLED: "true"
+      BATCH_UPDATE_ENABLED: "true"
+      # 下面两个是内部加密密钥，首次启动后不要改，否则已加密数据无法解密
+      SESSION_SECRET: "local-relay-session-secret-change-me"
+      CRYPTO_SECRET: "local-relay-crypto-secret-change-me"
+    depends_on:
+      new-api-postgres:
+        condition: service_healthy
+      new-api-redis:
+        condition: service_healthy
+    networks:
+      - relay-net
+
+  new-api-postgres:
+    image: postgres:15
+    container_name: new-api-postgres
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      POSTGRES_USER: newapi
+      POSTGRES_PASSWORD: newapi123
+      POSTGRES_DB: new-api
+    volumes:
+      - new-api-pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U newapi -d new-api"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - relay-net
+
+  new-api-redis:
+    image: redis:7-alpine
+    container_name: new-api-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - new-api-redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - relay-net
+
+volumes:
+  new-api-data:
+  new-api-logs:
+  new-api-pg-data:
+  new-api-redis-data:
+
+networks:
+  relay-net:
+    driver: bridge
